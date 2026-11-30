@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Office Attendance</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#14532d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: #f3f5f3; color: #1a1a1a; }
+  header { background: #14532d; color: #fff; padding: 14px 16px;
+           display: flex; justify-content: space-between; align-items: center;
+           position: sticky; top: 0; z-index: 5; }
+  header .t { font-size: 18px; font-weight: 700; }
+  header .u { font-size: 12px; opacity: .85; }
+  header button { background: rgba(255,255,255,.15); color: #fff; border: 0;
+                  border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+  main { padding: 16px; max-width: 560px; margin: 0 auto; }
+  .card { background: #fff; border-radius: 14px; padding: 16px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 14px; }
+  h2 { margin: 0 0 6px; font-size: 17px; }
+  .muted { color: #666; font-size: 13px; }
+  .big { display: block; width: 100%; border: 0; border-radius: 14px;
+         padding: 20px 14px; font-size: 19px; font-weight: 700; color: #fff;
+         margin: 10px 0; cursor: pointer; }
+  .big:active { transform: scale(.99); }
+  .present { background: #15803d; }
+  .leave { background: #d97706; }
+  .ghost { background: #e5e7eb; color: #111; font-size: 15px; padding: 12px; }
+  input, select { width: 100%; padding: 12px; font-size: 16px;
+                  border: 1px solid #ccc; border-radius: 10px; margin: 6px 0 12px; }
+  label { font-size: 13px; font-weight: 600; color: #444; }
+  .err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;
+         padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 10px 0; }
+  .okmsg { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0;
+           padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 10px 0; }
+  .chip { display: inline-block; padding: 3px 10px; border-radius: 999px;
+          font-size: 12px; font-weight: 700; }
+  .chip.p { background: #dcfce7; color: #166534; }
+  .chip.l { background: #fef3c7; color: #92400e; }
+  .chip.n { background: #e5e7eb; color: #555; }
+  .row { display: flex; justify-content: space-between; align-items: center;
+         padding: 10px 0; border-bottom: 1px solid #eee; }
+  .row:last-child { border-bottom: 0; }
+  .row .nm { font-weight: 600; }
+  .row .sub { font-size: 12px; color: #777; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; }
+  .tabs button { flex: 1; white-space: nowrap; border: 0; padding: 10px 8px;
+                 border-radius: 10px; background: #e5e7eb; font-size: 14px;
+                 font-weight: 600; cursor: pointer; }
+  .tabs button.on { background: #14532d; color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid #eee; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .statuscard { text-align: center; padding: 20px 16px; }
+  .statuscard .emoji { font-size: 40px; }
+  .wd { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 12px; }
+  .wd label { display: flex; align-items: center; gap: 4px; background: #f3f4f6;
+              padding: 8px 10px; border-radius: 8px; font-weight: 600; }
+  .wd input { width: auto; margin: 0; }
+  .smallbtn { border: 0; border-radius: 8px; padding: 7px 10px; font-size: 13px;
+              font-weight: 600; background: #e5e7eb; cursor: pointer; }
+  .smallbtn.red { background: #fee2e2; color: #b91c1c; }
+  .smallbtn.green { background: #dcfce7; color: #166534; }
+  .hidden { display: none !important; }
+  .center { text-align: center; padding: 40px 20px; color: #666; }
+</style>
+</head>
+<body>
+
+<div id="screen-loading" class="center">Loading…</div>
+
+<!-- first-run setup -->
+<div id="screen-setup" class="hidden">
+  <header><div><div class="t">Office Attendance</div><div class="u">First-time setup</div></div></header>
+  <main>
+    <div class="card">
+      <h2>Create the admin account</h2>
+      <p class="muted">This is your (owner) login. You will add staff accounts after logging in.</p>
+      <div id="setup-err"></div>
+      <label>Your name</label>
+      <input id="setup-name" placeholder="e.g. Viswa">
+      <label>Username</label>
+      <input id="setup-user" value="admin" autocapitalize="none">
+      <label>PIN (4 or more digits)</label>
+      <input id="setup-pin" type="password" inputmode="numeric" placeholder="e.g. 1234">
+      <button class="big present" onclick="doSetup()">Create admin account</button>
+    </div>
+  </main>
+</div>
+
+<!-- login -->
+<div id="screen-login" class="hidden">
+  <header><div><div class="t">Office Attendance</div><div class="u">Sign in</div></div></header>
+  <main>
+    <div class="card">
+      <h2>Welcome</h2>
+      <div id="login-err"></div>
+      <label>Username</label>
+      <input id="login-user" autocapitalize="none" autocomplete="username">
+      <label>PIN</label>
+      <input id="login-pin" type="password" inputmode="numeric" autocomplete="current-password">
+      <button class="big present" onclick="doLogin()">Sign in</button>
+      <p class="muted">Tip: use your browser menu → “Add to Home screen” to install this as an app.</p>
+    </div>
+  </main>
+</div>
+
+<!-- main -->
+<div id="screen-main" class="hidden">
+  <header>
+    <div><div class="t">Office Attendance</div><div class="u" id="hdr-user"></div></div>
+    <button onclick="doLogout()">Logout</button>
+  </header>
+  <main>
+    <!-- staff / shared marking view -->
+    <div id="view-mark">
+      <div class="card statuscard" id="status-card"></div>
+      <div id="mark-err"></div>
+      <div id="mark-ok"></div>
+      <button class="big present" id="btn-present" onclick="markPresent()">✅&nbsp; I am in office today</button>
+      <button class="big leave" id="btn-leave" onclick="markLeave()">🌴&nbsp; I am on leave today</button>
+      <div class="card">
+        <h2>My attendance this month</h2>
+        <div id="my-history" class="muted">Loading…</div>
+      </div>
+      <div class="card" id="push-card">
+        <h2>9:30 AM reminder</h2>
+        <p class="muted">Get a phone notification at 9:30 AM on working days if you have not marked attendance.</p>
+        <button class="big ghost" id="btn-push" onclick="enablePush()">Turn on the reminder</button>
+        <p class="muted" id="push-state"></p>
+      </div>
+    </div>
+
+    <!-- admin area -->
+    <div id="view-admin" class="hidden">
+      <div class="tabs">
+        <button id="tab-today" class="on" onclick="showTab('today')">Today</button>
+        <button id="tab-month" onclick="showTab('month')">Month</button>
+        <button id="tab-staff" onclick="showTab('staff')">Staff</button>
+        <button id="tab-settings" onclick="showTab('settings')">Settings</button>
+      </div>
+
+      <div id="pane-today">
+        <div class="card">
+          <h2 id="today-title">Today</h2>
+          <div id="today-list">Loading…</div>
+          <button class="big ghost" onclick="loadToday()">↻ Refresh</button>
+        </div>
+      </div>
+
+      <div id="pane-month" class="hidden">
+        <div class="card">
+          <h2>Monthly summary</h2>
+          <input type="month" id="month-pick" onchange="loadSummary()">
+          <div id="summary-box">Loading…</div>
+        </div>
+      </div>
+
+      <div id="pane-staff" class="hidden">
+        <div class="card">
+          <h2>Staff accounts</h2>
+          <div id="staff-list">Loading…</div>
+        </div>
+        <div class="card">
+          <h2>Add a staff member</h2>
+          <div id="staff-err"></div>
+          <label>Full name</label>
+          <input id="new-name" placeholder="e.g. Kumar">
+          <label>Username (for their login)</label>
+          <input id="new-user" autocapitalize="none" placeholder="e.g. kumar">
+          <label>PIN (they can use this to sign in)</label>
+          <input id="new-pin" inputmode="numeric" placeholder="e.g. 1111">
+          <button class="big present" onclick="addStaff()">Add staff member</button>
+        </div>
+      </div>
+
+      <div id="pane-settings" class="hidden">
+        <div class="card">
+          <h2>Office location</h2>
+          <p class="muted" id="office-state">Not set yet.</p>
+          <p class="muted">Stand at the office, then tap this button — the app saves your phone's GPS position as the office.</p>
+          <button class="big present" onclick="setOffice()">📍 Set office to where I am now</button>
+          <div id="office-err"></div>
+          <label>Allowed distance from office (metres)</label>
+          <input id="radius-in" type="number" inputmode="numeric">
+          <label>Working days</label>
+          <div class="wd" id="workdays-box"></div>
+          <button class="big ghost" onclick="saveSettings()">Save settings</button>
+          <div id="settings-ok"></div>
+        </div>
+        <div class="card">
+          <h2>9:30 AM reminder</h2>
+          <p class="muted">The reminder is sent to staff who have turned it on in the app and have not marked by 9:30 AM. It is triggered automatically every working morning.</p>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+var ME = null, TAB = 'today';
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+function api(path, opts) {
+  opts = opts || {};
+  opts.headers = { 'Content-Type': 'application/json' };
+  if (opts.body) opts.body = JSON.stringify(opts.body);
+  return fetch(path, opts).then(function(r) {
+    return r.json().then(function(j) {
+      if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      return j;
+    });
+  });
+}
+function showErr(id, msg) { $(id).innerHTML = msg ? '<div class="err">' + esc(msg) + '</div>' : ''; }
+function showOk(id, msg) { $(id).innerHTML = msg ? '<div class="okmsg">' + esc(msg) + '</div>' : ''; }
+
+function show(screen) {
+  ['screen-loading','screen-setup','screen-login','screen-main'].forEach(function(s) {
+    $(s).classList.toggle('hidden', s !== screen);
+  });
+}
+
+function boot() {
+  api('/api/setup-state').then(function(st) {
+    if (st.needsSetup) { show('screen-setup'); return; }
+    api('/api/me').then(function(m) { enterMain(m); })
+      .catch(function() { show('screen-login'); });
+  }).catch(function() { show('screen-login'); });
+}
+
+function doSetup() {
+  showErr('setup-err', '');
+  api('/api/setup-admin', { method: 'POST', body: {
+    name: $('setup-name').value, username: $('setup-user').value, pin: $('setup-pin').value
+  }}).then(function() {
+    $('login-user').value = $('setup-user').value;
+    show('screen-login');
+  }).catch(function(e) { showErr('setup-err', e.message); });
+}
+
+function doLogin() {
+  showErr('login-err', '');
+  api('/api/login', { method: 'POST', body: {
+    username: $('login-user').value, pin: $('login-pin').value
+  }}).then(function() {
+    api('/api/me').then(enterMain);
+  }).catch(function(e) { showErr('login-err', e.message); });
+}
+
+function doLogout() {
+  api('/api/logout', { method: 'POST' }).then(function() { location.reload(); });
+}
+
+function fmtTime(iso) {
+  try {
+    var d = new Date(iso);
+    var h = d.getHours(), m = d.getMinutes();
+    var ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+    return h + ':' + (m < 10 ? '0' : '') + m + ' ' + ap;
+  } catch (e) { return ''; }
+}
+function fmtDay(dayStr) {
+  var d = new Date(dayStr + 'T00:00:00');
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function enterMain(m) {
+  ME = m;
+  $('hdr-user').textContent = m.user.name + (m.user.role === 'admin' ? ' (admin)' : '');
+  show('screen-main');
+  renderStatus(m);
+  loadMyHistory();
+  $('view-admin').classList.toggle('hidden', m.user.role !== 'admin');
+  if (m.user.role === 'admin') { loadToday(); loadSettings(); }
+  initPushState();
+}
+
+function renderStatus(m) {
+  var card = $('status-card');
+  var dateTxt = new Date().toLocaleDateString('en-IN',
+    { weekday: 'long', day: 'numeric', month: 'long' });
+  if (!m.isWorkday) {
+    card.innerHTML = '<div class="emoji">📅</div><h2>' + esc(dateTxt) + '</h2>' +
+      '<p class="muted">Today is not a working day. You can still mark if you are working.</p>' +
+      (m.mark ? markedLine(m.mark) : '');
+    return;
+  }
+  if (m.mark) {
+    card.innerHTML = '<div class="emoji">' + (m.mark.status === 'present' ? '✅' : '🌴') +
+      '</div>' + markedLine(m.mark);
+  } else {
+    card.innerHTML = '<div class="emoji">👋</div><h2>' + esc(dateTxt) + '</h2>' +
+      '<p class="muted">You have not marked attendance yet today.</p>';
+  }
+}
+function markedLine(mark) {
+  if (mark.status === 'present') {
+    return '<h2>You are marked IN OFFICE</h2><p class="muted">at ' + fmtTime(mark.marked_at) +
+      (mark.distance_m != null ? ' · ' + mark.distance_m + ' m from office' : '') +
+      (mark.marked_by === 'admin' ? ' · marked by admin' : '') + '</p>';
+  }
+  return '<h2>You are marked ON LEAVE</h2><p class="muted">at ' + fmtTime(mark.marked_at) +
+    (mark.marked_by === 'admin' ? ' · marked by admin' : '') + '</p>';
+}
+
+function refreshMe() { api('/api/me').then(function(m) { ME = m; renderStatus(m); loadMyHistory(); }); }
+
+function getPos() {
+  return new Promise(function(res, rej) {
+    if (!navigator.geolocation) { rej(new Error('This phone does not support GPS location.')); return; }
+    navigator.geolocation.getCurrentPosition(res, function(e) {
+      rej(new Error(e.code === 1
+        ? 'Location permission is off. Allow location for this site in your browser settings, then try again.'
+        : 'Could not get your location. Step outside or near a window and try again.'));
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  });
+}
+
+function markPresent() {
+  showErr('mark-err', ''); showOk('mark-ok', '');
+  $('btn-present').textContent = 'Getting your location…';
+  getPos().then(function(p) {
+    return api('/api/mark', { method: 'POST', body: {
+      status: 'present', lat: p.coords.latitude, lng: p.coords.longitude } });
+  }).then(function() {
+    showOk('mark-ok', 'Marked: in office today.');
+    refreshMe();
+  }).catch(function(e) { showErr('mark-err', e.message); })
+    .finally(function() { $('btn-present').innerHTML = '✅&nbsp; I am in office today'; });
+}
+
+function markLeave() {
+  showErr('mark-err', ''); showOk('mark-ok', '');
+  api('/api/mark', { method: 'POST', body: { status: 'leave' } })
+    .then(function() { showOk('mark-ok', 'Marked: on leave today.'); refreshMe(); })
+    .catch(function(e) { showErr('mark-err', e.message); });
+}
+
+function loadMyHistory() {
+  api('/api/my-history').then(function(r) {
+    if (!r.marks.length) { $('my-history').textContent = 'No marks yet this month.'; return; }
+    $('my-history').innerHTML = r.marks.slice().reverse().map(function(m) {
+      return '<div class="row"><div><div class="nm">' + fmtDay(m.day) + '</div>' +
+        '<div class="sub">' + fmtTime(m.marked_at) + '</div></div>' +
+        (m.status === 'present'
+          ? '<span class="chip p">In office' + (m.distance_m != null ? ' · ' + m.distance_m + ' m' : '') + '</span>'
+          : '<span class="chip l">Leave</span>') + '</div>';
+    }).join('');
+  }).catch(function() { $('my-history').textContent = 'Could not load.'; });
+}
+
+/* ---------------- admin ---------------- */
+function showTab(t) {
+  TAB = t;
+  ['today','month','staff','settings'].forEach(function(x) {
+    $('tab-' + x).classList.toggle('on', x === t);
+    $('pane-' + x).classList.toggle('hidden', x !== t);
+  });
+  if (t === 'today') loadToday();
+  if (t === 'month') loadSummary();
+  if (t === 'staff') loadStaff();
+  if (t === 'settings') loadSettings();
+}
+
+function chipFor(row) {
+  if (!row.mark) return '<span class="chip n">Not marked</span>';
+  if (row.mark.status === 'present')
+    return '<span class="chip p">In office · ' + fmtTime(row.mark.marked_at) + '</span>';
+  return '<span class="chip l">Leave</span>';
+}
+
+function loadToday() {
+  api('/api/admin/today').then(function(r) {
+    $('today-title').textContent = 'Today — ' + fmtDay(r.date) +
+      (r.isWorkday ? '' : ' (not a working day)');
+    var staff = r.rows.filter(function(x) { return x.user.role === 'staff'; });
+    var counts = { p: 0, l: 0, n: 0 };
+    staff.forEach(function(x) {
+      if (!x.mark) counts.n++; else if (x.mark.status === 'present') counts.p++; else counts.l++;
+    });
+    var html = '<p class="muted">' + counts.p + ' in office · ' + counts.l + ' on leave · ' +
+      counts.n + ' not marked</p>';
+    html += staff.map(function(x) {
+      var sub = x.mark && x.mark.status === 'present' && x.mark.distance_m != null
+        ? x.mark.distance_m + ' m from office' : (x.user.active ? '' : 'account disabled');
+      var btn = (!x.mark && x.user.active)
+        ? ' <button class="smallbtn" onclick="markFor(' + x.user.id + ')">Mark leave</button>' : '';
+      return '<div class="row"><div><div class="nm">' + esc(x.user.name) + '</div>' +
+        '<div class="sub">' + esc(sub) + '</div></div><div>' + chipFor(x) + btn + '</div></div>';
+    }).join('');
+    $('today-list').innerHTML = html || '<p class="muted">No staff accounts yet — add them in the Staff tab.</p>';
+  }).catch(function(e) { $('today-list').textContent = e.message; });
+}
+
+function markFor(uid) {
+  api('/api/admin/mark-for', { method: 'POST', body: { user_id: uid, status: 'leave' } })
+    .then(loadToday).catch(function(e) { alert(e.message); });
+}
+
+function loadSummary() {
+  var mp = $('month-pick');
+  if (!mp.value) mp.value = new Date().toISOString().slice(0, 7);
+  api('/api/admin/summary?month=' + mp.value).then(function(r) {
+    var html = '<p class="muted">Working days so far: ' + r.workdaysElapsed + '</p>';
+    html += '<table><tr><th>Name</th><th>Present</th><th>Leave</th><th>Absent</th><th>%</th></tr>';
+    html += r.rows.map(function(x) {
+      return '<tr><td>' + esc(x.user.name) + '</td><td>' + x.present + '</td><td>' +
+        x.leave + '</td><td>' + x.absent + '</td><td>' + x.pct + '%</td></tr>';
+    }).join('') + '</table>';
+    $('summary-box').innerHTML = html;
+  }).catch(function(e) { $('summary-box').textContent = e.message; });
+}
+
+function loadStaff() {
+  api('/api/admin/today').then(function(r) {
+    $('staff-list').innerHTML = r.rows.map(function(x) {
+      var u = x.user;
+      return '<div class="row"><div><div class="nm">' + esc(u.name) +
+        (u.role === 'admin' ? ' (admin)' : '') + '</div><div class="sub">@' + esc(u.username) +
+        (u.active ? '' : ' · disabled') + (u.has_push ? ' · reminder on' : '') + '</div></div>' +
+        '<div>' +
+        '<button class="smallbtn" onclick="resetPin(' + u.id + ')">Reset PIN</button> ' +
+        (u.role !== 'admin'
+          ? '<button class="smallbtn ' + (u.active ? 'red' : 'green') + '" onclick="toggleUser(' + u.id + ')">' +
+            (u.active ? 'Disable' : 'Enable') + '</button>' : '') +
+        '</div></div>';
+    }).join('');
+  });
+}
+
+function addStaff() {
+  showErr('staff-err', '');
+  api('/api/admin/users', { method: 'POST', body: {
+    name: $('new-name').value, username: $('new-user').value, pin: $('new-pin').value
+  }}).then(function() {
+    $('new-name').value = $('new-user').value = $('new-pin').value = '';
+    loadStaff(); loadToday();
+  }).catch(function(e) { showErr('staff-err', e.message); });
+}
+
+function toggleUser(uid) {
+  api('/api/admin/users/' + uid + '/toggle', { method: 'POST' }).then(loadStaff);
+}
+function resetPin(uid) {
+  var pin = prompt('New PIN for this person (4 or more digits):');
+  if (!pin) return;
+  api('/api/admin/users/' + uid + '/pin', { method: 'POST', body: { pin: pin } })
+    .then(function() { alert('PIN updated.'); })
+    .catch(function(e) { alert(e.message); });
+}
+
+var WD_NAMES = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+function loadSettings() {
+  api('/api/admin/settings').then(function(s) {
+    $('office-state').textContent = s.office
+      ? 'Office is set. Allowed distance: ' + s.radius_m + ' m.'
+      : 'Not set yet.';
+    $('radius-in').value = s.radius_m;
+    $('workdays-box').innerHTML = WD_NAMES.map(function(n, i) {
+      return '<label><input type="checkbox" value="' + i + '"' +
+        (s.workdays.indexOf(i) >= 0 ? ' checked' : '') + '> ' + n + '</label>';
+    }).join('');
+  }).catch(function() {});
+}
+
+function setOffice() {
+  showErr('office-err', '');
+  getPos().then(function(p) {
+    return api('/api/admin/settings', { method: 'POST', body: {
+      lat: p.coords.latitude, lng: p.coords.longitude } });
+  }).then(function() {
+    showOk('settings-ok', 'Office location saved.');
+    loadSettings();
+  }).catch(function(e) { showErr('office-err', e.message); });
+}
+
+function saveSettings() {
+  var days = Array.prototype.map.call(
+    document.querySelectorAll('#workdays-box input:checked'),
+    function(c) { return parseInt(c.value, 10); });
+  api('/api/admin/settings', { method: 'POST', body: {
+    radius_m: parseInt($('radius-in').value || '500', 10), workdays: days
+  }}).then(function() { showOk('settings-ok', 'Settings saved.'); loadSettings(); })
+    .catch(function(e) { showErr('office-err', e.message); });
+}
+
+/* ---------------- push reminder ---------------- */
+function urlB64ToUint8(b64) {
+  var pad = '='.repeat((4 - b64.length % 4) % 4);
+  var s = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+  var raw = atob(s), arr = new Uint8Array(raw.length);
+  for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+function initPushState() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    $('push-state').textContent = 'Reminders are not supported in this browser. On iPhone, first add this app to your Home Screen, then open it from there.';
+    $('btn-push').classList.add('hidden');
+    return;
+  }
+  navigator.serviceWorker.register('/sw.js').then(function(reg) {
+    return reg.pushManager.getSubscription();
+  }).then(function(sub) {
+    if (sub && Notification.permission === 'granted') {
+      $('push-state').textContent = 'Reminder is ON for this phone.';
+      $('btn-push').classList.add('hidden');
+    } else if (Notification.permission === 'denied') {
+      $('push-state').textContent = 'Notifications are blocked for this site. Enable them in your browser/site settings to use the reminder.';
+      $('btn-push').classList.add('hidden');
+    }
+  }).catch(function() {});
+}
+function enablePush() {
+  Notification.requestPermission().then(function(perm) {
+    if (perm !== 'granted') { $('push-state').textContent = 'Permission was not given, so the reminder stays off.'; return; }
+    return navigator.serviceWorker.register('/sw.js');
+  }).then(function(reg) {
+    if (!reg) return;
+    return api('/api/push/key').then(function(k) {
+      return reg.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: urlB64ToUint8(k.key) });
+    });
+  }).then(function(sub) {
+    if (!sub) return;
+    return api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });
+  }).then(function() {
+    $('push-state').textContent = 'Reminder is ON for this phone.';
+    $('btn-push').classList.add('hidden');
+  }).catch(function(e) { $('push-state').textContent = 'Could not turn on: ' + e.message; });
+}
+
+boot();
+</script>
+</body>
+</html>

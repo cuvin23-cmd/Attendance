@@ -1,0 +1,37 @@
+STAFF ATTENDANCE — DEPLOY CHECKLIST
+====================================
+
+THE GOLDEN RULE: a version is ONE SET of files. Never deploy part of a set.
+
+Files in this package — upload ALL of them, together, in ONE GitHub commit:
+  1. app.py
+  2. db.py
+  3. index.html
+  4. icon-192.png
+  5. icon-512.png
+  6. schema.sql
+  7. requirements.txt
+  8. render.yaml
+(SETUP.md and DEPLOY.txt do not need uploading, but uploading them is harmless.)
+
+STEPS (for updates after the first setup in SETUP.md)
+  1. GitHub repo -> Add file -> Upload files.
+  2. Drag in ALL the files above at once. Commit them together.
+  3. Open Render and wait until the deploy finishes ("Live").
+  4. Open the app and hard-refresh (phone: close the app fully and reopen;
+     computer: Cmd+Shift+R).
+  5. CHECK: log in and confirm the Today tab loads with no error.
+
+FIRST-TIME SETUP: follow SETUP.md instead (Supabase + Render + first login).
+
+V1.0 — FIRST RELEASE
+  - Admin + staff logins (username + PIN).
+  - "In office today" with GPS check against the office location (500 m,
+    adjustable in Settings; office set by the admin's phone at the office).
+  - "On leave today" (no location needed). Marks can be changed the same day.
+  - Admin dashboard: Today view (present / leave / not marked, distance,
+    mark-leave-for-staff), monthly summary (present / leave / absent / %),
+    staff account management, settings (office, radius, working days).
+  - 9:30 AM reminder push to staff who have not marked (needs each phone to
+    turn the reminder on once; triggered automatically once Muse is given
+    the app link).
