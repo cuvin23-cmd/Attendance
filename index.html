@@ -124,7 +124,15 @@
       <div id="mark-err"></div>
       <div id="mark-ok"></div>
       <button class="big present" id="btn-present" onclick="markPresent()">✅&nbsp; I am in office today</button>
-      <button class="big leave" id="btn-leave" onclick="markLeave()">🌴&nbsp; I am on leave today</button>
+      <button class="big ghost hidden" id="btn-exit" onclick="markExit()" style="background:#14532d;color:#fff;">🚪&nbsp; Mark my exit time</button>
+      <button class="big leave" id="btn-leave" onclick="showLeave()">🌴&nbsp; I am on leave today</button>
+      <div class="card hidden" id="leave-box">
+        <h2>Leave reason</h2>
+        <label>Why are you on leave today?</label>
+        <input id="leave-reason" placeholder="e.g. Sick, Family function, Personal work">
+        <button class="big leave" onclick="markLeave()">Confirm leave</button>
+        <button class="big ghost" onclick="hideLeave()">Cancel</button>
+      </div>
       <div class="card">
         <h2>My attendance this month</h2>
         <div id="my-history" class="muted">Loading…</div>
@@ -142,6 +150,7 @@
       <div class="tabs">
         <button id="tab-today" class="on" onclick="showTab('today')">Today</button>
         <button id="tab-month" onclick="showTab('month')">Month</button>
+        <button id="tab-report" onclick="showTab('report')">Report</button>
         <button id="tab-staff" onclick="showTab('staff')">Staff</button>
         <button id="tab-settings" onclick="showTab('settings')">Settings</button>
       </div>
@@ -162,13 +171,31 @@
         </div>
       </div>
 
+      <div id="pane-report" class="hidden">
+        <div class="card">
+          <h2>Attendance report</h2>
+          <label>Month</label>
+          <input type="month" id="report-month" onchange="loadReport()">
+          <label>Person</label>
+          <select id="report-user" onchange="loadReport()"></select>
+          <div id="report-counts" class="muted"></div>
+          <div style="overflow-x:auto;">
+            <table id="report-table">
+              <tr><th>Date</th><th>Name</th><th>Status</th><th>Entry</th><th>Exit</th><th>Leave reason</th></tr>
+            </table>
+          </div>
+          <button class="big present" onclick="downloadCsv()">⬇ Download report (CSV / Excel)</button>
+        </div>
+      </div>
+
       <div id="pane-staff" class="hidden">
         <div class="card">
           <h2>Staff accounts</h2>
+          <input id="staff-search" placeholder="Search by name…" oninput="renderStaffList()">
           <div id="staff-list">Loading…</div>
         </div>
         <div class="card">
-          <h2>Add a staff member</h2>
+          <h2>Add a person</h2>
           <div id="staff-err"></div>
           <label>Full name</label>
           <input id="new-name" placeholder="e.g. Kumar">
@@ -176,7 +203,12 @@
           <input id="new-user" autocapitalize="none" placeholder="e.g. kumar">
           <label>PIN (they can use this to sign in)</label>
           <input id="new-pin" inputmode="numeric" placeholder="e.g. 1111">
-          <button class="big present" onclick="addStaff()">Add staff member</button>
+          <label>Account type</label>
+          <select id="new-role">
+            <option value="staff">Staff</option>
+            <option value="admin">Admin (max 4 admins)</option>
+          </select>
+          <button class="big present" onclick="addStaff()">Add person</button>
         </div>
       </div>
 
@@ -279,6 +311,7 @@ function enterMain(m) {
   $('hdr-user').textContent = m.user.name + (m.user.role === 'admin' ? ' (admin)' : '');
   show('screen-main');
   renderStatus(m);
+  updateExitBtn();
   loadMyHistory();
   $('view-admin').classList.toggle('hidden', m.user.role !== 'admin');
   if (m.user.role === 'admin') { loadToday(); loadSettings(); }
@@ -305,15 +338,28 @@ function renderStatus(m) {
 }
 function markedLine(mark) {
   if (mark.status === 'present') {
-    return '<h2>You are marked IN OFFICE</h2><p class="muted">at ' + fmtTime(mark.marked_at) +
+    return '<h2>You are marked IN OFFICE</h2><p class="muted">Entry: ' + fmtTime(mark.marked_at) +
+      (mark.exit_at ? ' · Exit: ' + fmtTime(mark.exit_at) : ' · no exit marked yet') +
       (mark.distance_m != null ? ' · ' + mark.distance_m + ' m from office' : '') +
       (mark.marked_by === 'admin' ? ' · marked by admin' : '') + '</p>';
   }
   return '<h2>You are marked ON LEAVE</h2><p class="muted">at ' + fmtTime(mark.marked_at) +
+    (mark.leave_reason ? ' · Reason: ' + esc(mark.leave_reason) : '') +
     (mark.marked_by === 'admin' ? ' · marked by admin' : '') + '</p>';
 }
 
-function refreshMe() { api('/api/me').then(function(m) { ME = m; renderStatus(m); loadMyHistory(); }); }
+function refreshMe() { api('/api/me').then(function(m) { ME = m; renderStatus(m); updateExitBtn(); loadMyHistory(); }); }
+
+function updateExitBtn() {
+  var show = ME && ME.mark && ME.mark.status === 'present' && !ME.mark.exit_at;
+  $('btn-exit').classList.toggle('hidden', !show);
+  if (ME && ME.mark && ME.mark.status === 'present' && ME.mark.exit_at) {
+    $('btn-exit').classList.remove('hidden');
+    $('btn-exit').innerHTML = '🚪&nbsp; Update my exit time (' + fmtTime(ME.mark.exit_at) + ')';
+  } else {
+    $('btn-exit').innerHTML = '🚪&nbsp; Mark my exit time';
+  }
+}
 
 function getPos() {
   return new Promise(function(res, rej) {
@@ -339,10 +385,28 @@ function markPresent() {
     .finally(function() { $('btn-present').innerHTML = '✅&nbsp; I am in office today'; });
 }
 
+function showLeave() { $('leave-box').classList.remove('hidden'); $('leave-reason').focus(); }
+function hideLeave() { $('leave-box').classList.add('hidden'); }
+
 function markLeave() {
   showErr('mark-err', ''); showOk('mark-ok', '');
-  api('/api/mark', { method: 'POST', body: { status: 'leave' } })
-    .then(function() { showOk('mark-ok', 'Marked: on leave today.'); refreshMe(); })
+  var reason = $('leave-reason').value.trim();
+  if (!reason) { showErr('mark-err', 'Please type a reason for the leave.'); return; }
+  api('/api/mark', { method: 'POST', body: { status: 'leave', reason: reason } })
+    .then(function() {
+      showOk('mark-ok', 'Marked: on leave today.');
+      $('leave-reason').value = ''; hideLeave(); refreshMe();
+    })
+    .catch(function(e) { showErr('mark-err', e.message); });
+}
+
+function markExit() {
+  showErr('mark-err', ''); showOk('mark-ok', '');
+  api('/api/mark', { method: 'POST', body: { status: 'exit' } })
+    .then(function(r) {
+      showOk('mark-ok', 'Exit time marked: ' + fmtTime(r.mark.exit_at) + '.');
+      refreshMe();
+    })
     .catch(function(e) { showErr('mark-err', e.message); });
 }
 
@@ -350,8 +414,11 @@ function loadMyHistory() {
   api('/api/my-history').then(function(r) {
     if (!r.marks.length) { $('my-history').textContent = 'No marks yet this month.'; return; }
     $('my-history').innerHTML = r.marks.slice().reverse().map(function(m) {
+      var sub = m.status === 'present'
+        ? 'In ' + fmtTime(m.marked_at) + (m.exit_at ? ' · Out ' + fmtTime(m.exit_at) : ' · no exit')
+        : (m.leave_reason ? esc(m.leave_reason) : '');
       return '<div class="row"><div><div class="nm">' + fmtDay(m.day) + '</div>' +
-        '<div class="sub">' + fmtTime(m.marked_at) + '</div></div>' +
+        '<div class="sub">' + sub + '</div></div>' +
         (m.status === 'present'
           ? '<span class="chip p">In office' + (m.distance_m != null ? ' · ' + m.distance_m + ' m' : '') + '</span>'
           : '<span class="chip l">Leave</span>') + '</div>';
@@ -362,20 +429,56 @@ function loadMyHistory() {
 /* ---------------- admin ---------------- */
 function showTab(t) {
   TAB = t;
-  ['today','month','staff','settings'].forEach(function(x) {
+  ['today','month','report','staff','settings'].forEach(function(x) {
     $('tab-' + x).classList.toggle('on', x === t);
     $('pane-' + x).classList.toggle('hidden', x !== t);
   });
   if (t === 'today') loadToday();
   if (t === 'month') loadSummary();
+  if (t === 'report') loadReport();
   if (t === 'staff') loadStaff();
   if (t === 'settings') loadSettings();
+}
+
+function loadReport() {
+  var mp = $('report-month');
+  if (!mp.value) mp.value = new Date().toISOString().slice(0, 7);
+  var uid = $('report-user').value || '';
+  api('/api/admin/report?month=' + mp.value + (uid ? '&user_id=' + uid : ''))
+    .then(function(r) {
+      var sel = $('report-user');
+      if (!sel.options.length) {
+        sel.innerHTML = '<option value="">All staff</option>' + r.staff.map(function(u) {
+          return '<option value="' + u.id + '">' + esc(u.name) + '</option>';
+        }).join('');
+      }
+      $('report-counts').textContent = 'Present days: ' + r.counts.present +
+        ' · Leave days: ' + r.counts.leave + ' · Absent days: ' + r.counts.absent;
+      var html = '<tr><th>Date</th><th>Name</th><th>Status</th><th>Entry</th><th>Exit</th><th>Leave reason</th></tr>';
+      html += r.rows.map(function(x) {
+        var st = x.status === 'present' ? '<span class="chip p">Present</span>'
+          : x.status === 'leave' ? '<span class="chip l">Leave</span>'
+          : '<span class="chip n">Absent</span>';
+        return '<tr><td>' + fmtDay(x.date) + '</td><td>' + esc(x.name) + '</td><td>' +
+          st + '</td><td>' + esc(x.entry) + '</td><td>' + esc(x.exit) + '</td><td>' +
+          esc(x.reason) + '</td></tr>';
+      }).join('');
+      $('report-table').innerHTML = html;
+    }).catch(function(e) { $('report-counts').textContent = e.message; });
+}
+
+function downloadCsv() {
+  var mp = $('report-month');
+  var uid = $('report-user').value || '';
+  window.location = '/api/admin/report.csv?month=' + mp.value +
+    (uid ? '&user_id=' + uid : '');
 }
 
 function chipFor(row) {
   if (!row.mark) return '<span class="chip n">Not marked</span>';
   if (row.mark.status === 'present')
-    return '<span class="chip p">In office · ' + fmtTime(row.mark.marked_at) + '</span>';
+    return '<span class="chip p">In ' + fmtTime(row.mark.marked_at) +
+      (row.mark.exit_at ? ' · Out ' + fmtTime(row.mark.exit_at) : '') + '</span>';
   return '<span class="chip l">Leave</span>';
 }
 
@@ -391,8 +494,12 @@ function loadToday() {
     var html = '<p class="muted">' + counts.p + ' in office · ' + counts.l + ' on leave · ' +
       counts.n + ' not marked</p>';
     html += staff.map(function(x) {
-      var sub = x.mark && x.mark.status === 'present' && x.mark.distance_m != null
-        ? x.mark.distance_m + ' m from office' : (x.user.active ? '' : 'account disabled');
+      var sub = '';
+      if (x.mark && x.mark.status === 'present' && x.mark.distance_m != null)
+        sub = x.mark.distance_m + ' m from office';
+      if (x.mark && x.mark.status === 'leave' && x.mark.leave_reason)
+        sub = 'Reason: ' + x.mark.leave_reason;
+      if (!x.user.active) sub = 'account disabled';
       var btn = (!x.mark && x.user.active)
         ? ' <button class="smallbtn" onclick="markFor(' + x.user.id + ')">Mark leave</button>' : '';
       return '<div class="row"><div><div class="nm">' + esc(x.user.name) + '</div>' +
@@ -403,7 +510,10 @@ function loadToday() {
 }
 
 function markFor(uid) {
-  api('/api/admin/mark-for', { method: 'POST', body: { user_id: uid, status: 'leave' } })
+  var reason = prompt('Leave reason for this person:', '');
+  if (reason === null) return;
+  api('/api/admin/mark-for', { method: 'POST', body: {
+    user_id: uid, status: 'leave', reason: reason } })
     .then(loadToday).catch(function(e) { alert(e.message); });
 }
 
@@ -421,27 +531,36 @@ function loadSummary() {
   }).catch(function(e) { $('summary-box').textContent = e.message; });
 }
 
+var ALL_USERS = [];
 function loadStaff() {
   api('/api/admin/today').then(function(r) {
-    $('staff-list').innerHTML = r.rows.map(function(x) {
-      var u = x.user;
-      return '<div class="row"><div><div class="nm">' + esc(u.name) +
-        (u.role === 'admin' ? ' (admin)' : '') + '</div><div class="sub">@' + esc(u.username) +
-        (u.active ? '' : ' · disabled') + (u.has_push ? ' · reminder on' : '') + '</div></div>' +
-        '<div>' +
-        '<button class="smallbtn" onclick="resetPin(' + u.id + ')">Reset PIN</button> ' +
-        (u.role !== 'admin'
-          ? '<button class="smallbtn ' + (u.active ? 'red' : 'green') + '" onclick="toggleUser(' + u.id + ')">' +
-            (u.active ? 'Disable' : 'Enable') + '</button>' : '') +
-        '</div></div>';
-    }).join('');
+    ALL_USERS = r.rows.map(function(x) { return x.user; });
+    renderStaffList();
   });
+}
+function renderStaffList() {
+  var q = ($('staff-search').value || '').toLowerCase();
+  var list = ALL_USERS.filter(function(u) {
+    return !q || u.name.toLowerCase().indexOf(q) >= 0 ||
+           u.username.toLowerCase().indexOf(q) >= 0;
+  });
+  $('staff-list').innerHTML = list.map(function(u) {
+    return '<div class="row"><div><div class="nm">' + esc(u.name) +
+      (u.role === 'admin' ? ' (admin)' : '') + '</div><div class="sub">@' + esc(u.username) +
+      (u.active ? '' : ' · disabled') + (u.has_push ? ' · reminder on' : '') + '</div></div>' +
+      '<div>' +
+      '<button class="smallbtn" onclick="resetPin(' + u.id + ')">Reset PIN</button> ' +
+      '<button class="smallbtn ' + (u.active ? 'red' : 'green') + '" onclick="toggleUser(' + u.id + ')">' +
+      (u.active ? 'Disable' : 'Enable') + '</button>' +
+      '</div></div>';
+  }).join('') || '<p class="muted">No accounts match.</p>';
 }
 
 function addStaff() {
   showErr('staff-err', '');
   api('/api/admin/users', { method: 'POST', body: {
-    name: $('new-name').value, username: $('new-user').value, pin: $('new-pin').value
+    name: $('new-name').value, username: $('new-user').value,
+    pin: $('new-pin').value, role: $('new-role').value
   }}).then(function() {
     $('new-name').value = $('new-user').value = $('new-pin').value = '';
     loadStaff(); loadToday();

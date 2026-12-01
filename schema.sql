@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS attendance (
   day TEXT NOT NULL,
   status TEXT NOT NULL,
   marked_at TEXT NOT NULL,
+  exit_at TEXT,
+  leave_reason TEXT,
   distance_m INTEGER,
   lat DOUBLE PRECISION,
   lng DOUBLE PRECISION,

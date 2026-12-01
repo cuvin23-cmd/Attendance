@@ -7,6 +7,8 @@ on one dashboard. A 9:30 AM reminder push is sent to staff who have not
 marked yet, triggered by POST /api/remind with the remind secret.
 """
 import calendar
+import csv
+import io
 import json
 import math
 import os
@@ -192,7 +194,17 @@ def api_mark():
     status = b.get("status")
     today = db.today_str()
     if status == "leave":
-        m = db.mark(u["id"], today, "leave")
+        reason = (b.get("reason") or "").strip()
+        if not reason:
+            return jsonify({"error": "Please give a reason for the leave."}), 400
+        m = db.mark(u["id"], today, "leave", leave_reason=reason[:300])
+        return jsonify({"ok": True, "mark": db.public_mark(m)})
+    if status == "exit":
+        cur = db.get_mark(u["id"], today)
+        if not cur or cur["status"] != "present":
+            return jsonify({"error": "You can mark exit only after marking "
+                                     "in office for today."}), 400
+        m = db.set_exit(u["id"], today)
         return jsonify({"ok": True, "mark": db.public_mark(m)})
     if status == "present":
         off = db.office()
@@ -213,7 +225,7 @@ def api_mark():
         m = db.mark(u["id"], today, "present", distance_m=round(dist),
                     lat=lat, lng=lng)
         return jsonify({"ok": True, "mark": db.public_mark(m)})
-    return jsonify({"error": "status must be 'present' or 'leave'"}), 400
+    return jsonify({"error": "status must be 'present', 'leave' or 'exit'"}), 400
 
 
 def _fmt_dist(m):
@@ -366,6 +378,90 @@ def admin_summary():
                     "rows": rows})
 
 
+MAX_ADMINS = 4
+
+
+def _fmt_time(iso):
+    if not iso:
+        return ""
+    try:
+        return datetime.fromisoformat(iso).strftime("%I:%M %p")
+    except ValueError:
+        return ""
+
+
+def _report_rows(month, user_id=None):
+    """One row per staff member per day (up to today): date, status,
+    entry time, exit time, leave reason — absent on unmarked workdays."""
+    year, mon = int(month[:4]), int(month[5:7])
+    ndays = calendar.monthrange(year, mon)[1]
+    today = db.today_str()
+    wd = db.workdays()
+    marks = db.all_marks_for_month(month)
+    by_key = {(m["user_id"], m["day"]): m for m in marks}
+    staff = [u for u in db.list_users()
+             if u["role"] == "staff"
+             and (user_id is None or u["id"] == int(user_id))]
+    rows = []
+    for u in staff:
+        for d in range(1, ndays + 1):
+            ds = "%04d-%02d-%02d" % (year, mon, d)
+            if ds > today:
+                break
+            m = by_key.get((u["id"], ds))
+            if m:
+                rows.append({
+                    "date": ds, "name": u["name"], "username": u["username"],
+                    "status": m["status"],
+                    "entry": _fmt_time(m["marked_at"]),
+                    "exit": _fmt_time(m.get("exit_at")),
+                    "reason": m.get("leave_reason") or "",
+                    "distance_m": m["distance_m"],
+                    "marked_by": m["marked_by"]})
+            elif datetime(year, mon, d).weekday() in wd:
+                rows.append({
+                    "date": ds, "name": u["name"], "username": u["username"],
+                    "status": "absent", "entry": "", "exit": "",
+                    "reason": "", "distance_m": None, "marked_by": ""})
+    rows.sort(key=lambda r: (r["date"], r["name"].lower()))
+    return rows
+
+
+@app.route("/api/admin/report")
+@admin_required
+def admin_report():
+    month = request.args.get("month") or db.today_str()[:7]
+    rows = _report_rows(month, request.args.get("user_id") or None)
+    counts = {"present": 0, "leave": 0, "absent": 0}
+    for r in rows:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    staff = [u for u in db.list_users() if u["role"] == "staff"]
+    return jsonify({"month": month, "rows": rows, "counts": counts,
+                    "staff": staff})
+
+
+@app.route("/api/admin/report.csv")
+@admin_required
+def admin_report_csv():
+    month = request.args.get("month") or db.today_str()[:7]
+    rows = _report_rows(month, request.args.get("user_id") or None)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Date", "Name", "Username", "Status", "Entry time",
+                "Exit time", "Leave reason", "Distance from office (m)",
+                "Marked by"])
+    for r in rows:
+        w.writerow([r["date"], r["name"], r["username"],
+                    {"present": "Present", "leave": "Leave",
+                     "absent": "Absent"}[r["status"]],
+                    r["entry"], r["exit"], r["reason"],
+                    "" if r["distance_m"] is None else r["distance_m"],
+                    r["marked_by"]])
+    return Response(buf.getvalue(), mimetype="text/csv", headers={
+        "Content-Disposition": "attachment; filename=attendance-%s.csv"
+                               % month})
+
+
 @app.route("/api/admin/users", methods=["POST"])
 @admin_required
 def admin_add_user():
@@ -373,12 +469,16 @@ def admin_add_user():
     username = (b.get("username") or "").strip()
     name = (b.get("name") or "").strip()
     pin = str(b.get("pin") or "")
+    role = b.get("role") if b.get("role") in ("admin", "staff") else "staff"
     if not username or not name or len(pin) < 4:
         return jsonify({"error": "Name, username and a 4+ digit PIN are "
                                  "required"}), 400
     if db.get_user_by_username(username):
         return jsonify({"error": "That username is already taken"}), 400
-    db.create_user(username, name, pin, role="staff")
+    if role == "admin" and db.admin_count() >= MAX_ADMINS:
+        return jsonify({"error": "Maximum %d admin accounts allowed"
+                                 % MAX_ADMINS}), 400
+    db.create_user(username, name, pin, role=role)
     return jsonify({"ok": True, "users": db.list_users()})
 
 
@@ -388,6 +488,8 @@ def admin_toggle_user(uid):
     target = db.get_user(uid)
     if not target:
         return jsonify({"error": "no such user"}), 404
+    if uid == me()["id"] and target["active"]:
+        return jsonify({"error": "You cannot disable your own account"}), 400
     db.set_user_active(uid, not target["active"])
     return jsonify({"ok": True, "users": db.list_users()})
 
@@ -411,7 +513,9 @@ def admin_mark_for():
     status = b.get("status")
     if status not in ("present", "leave") or not uid:
         return jsonify({"error": "user_id and status required"}), 400
-    m = db.mark(int(uid), day, status, marked_by="admin")
+    reason = (b.get("reason") or "").strip()[:300] or None
+    m = db.mark(int(uid), day, status, marked_by="admin",
+                leave_reason=reason if status == "leave" else None)
     return jsonify({"ok": True, "mark": db.public_mark(m)})
 
 

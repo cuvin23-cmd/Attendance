@@ -111,6 +111,8 @@ def init_db():
              day TEXT NOT NULL,
              status TEXT NOT NULL,
              marked_at TEXT NOT NULL,
+             exit_at TEXT,
+             leave_reason TEXT,
              distance_m INTEGER,
              lat DOUBLE PRECISION,
              lng DOUBLE PRECISION,
@@ -139,6 +141,8 @@ def init_db():
              day TEXT NOT NULL,
              status TEXT NOT NULL,
              marked_at TEXT NOT NULL,
+             exit_at TEXT,
+             leave_reason TEXT,
              distance_m INTEGER,
              lat REAL,
              lng REAL,
@@ -154,6 +158,20 @@ def init_db():
         cur = c.cursor()
         for stmt in (pg_ddl if PG else lite_ddl):
             cur.execute(stmt)
+        # v1.1 migration: exit time + leave reason on older tables
+        if PG:
+            cur.execute("ALTER TABLE attendance ADD COLUMN IF NOT EXISTS "
+                        "exit_at TEXT")
+            cur.execute("ALTER TABLE attendance ADD COLUMN IF NOT EXISTS "
+                        "leave_reason TEXT")
+        else:
+            cur.execute("PRAGMA table_info(attendance)")
+            cols = {r[1] for r in cur.fetchall()}
+            if "exit_at" not in cols:
+                cur.execute("ALTER TABLE attendance ADD COLUMN exit_at TEXT")
+            if "leave_reason" not in cols:
+                cur.execute("ALTER TABLE attendance ADD COLUMN "
+                            "leave_reason TEXT")
     # defaults (only when missing)
     defaults = {
         "radius_m": "500",
@@ -274,26 +292,48 @@ def set_push_sub(user_id, sub_json):
 
 # ---------------------------------------------------------------- attendance
 def mark(user_id, day, status, distance_m=None, lat=None, lng=None,
-         marked_by="self"):
+         marked_by="self", leave_reason=None):
+    # A fresh entry/leave mark for the day clears any previous exit time.
     with _conn() as c:
         cur = c.cursor()
         if PG:
             cur.execute(
                 "INSERT INTO attendance (user_id, day, status, marked_at, "
-                "distance_m, lat, lng, marked_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) "
+                "exit_at, leave_reason, distance_m, lat, lng, marked_by) "
+                "VALUES (%s,%s,%s,%s,NULL,%s,%s,%s,%s,%s) "
                 "ON CONFLICT (user_id, day) DO UPDATE SET status = EXCLUDED.status, "
-                "marked_at = EXCLUDED.marked_at, distance_m = EXCLUDED.distance_m, "
+                "marked_at = EXCLUDED.marked_at, exit_at = NULL, "
+                "leave_reason = EXCLUDED.leave_reason, "
+                "distance_m = EXCLUDED.distance_m, "
                 "lat = EXCLUDED.lat, lng = EXCLUDED.lng, marked_by = EXCLUDED.marked_by",
-                (user_id, day, status, now_ist().isoformat(), distance_m,
-                 lat, lng, marked_by))
+                (user_id, day, status, now_ist().isoformat(), leave_reason,
+                 distance_m, lat, lng, marked_by))
         else:
             cur.execute(
                 "INSERT OR REPLACE INTO attendance (user_id, day, status, "
-                "marked_at, distance_m, lat, lng, marked_by) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (user_id, day, status, now_ist().isoformat(), distance_m,
-                 lat, lng, marked_by))
+                "marked_at, exit_at, leave_reason, distance_m, lat, lng, "
+                "marked_by) VALUES (?,?,?,?,NULL,?,?,?,?,?)",
+                (user_id, day, status, now_ist().isoformat(), leave_reason,
+                 distance_m, lat, lng, marked_by))
     return get_mark(user_id, day)
+
+
+def set_exit(user_id, day):
+    """Record (or update) the exit time on today's 'present' mark."""
+    with _conn() as c:
+        cur = c.cursor()
+        cur.execute(
+            _q("UPDATE attendance SET exit_at = %s WHERE user_id = %s "
+               "AND day = %s AND status = 'present'"),
+            (now_ist().isoformat(), user_id, day))
+    return get_mark(user_id, day)
+
+
+def admin_count():
+    with _conn() as c:
+        cur = c.cursor()
+        cur.execute("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'")
+        return _fetchone(cur)["n"]
 
 
 def get_mark(user_id, day):
@@ -343,5 +383,7 @@ def public_mark(m):
     if not m:
         return None
     return {"day": m["day"], "status": m["status"],
-            "marked_at": m["marked_at"], "distance_m": m["distance_m"],
+            "marked_at": m["marked_at"], "exit_at": m.get("exit_at"),
+            "leave_reason": m.get("leave_reason"),
+            "distance_m": m["distance_m"],
             "marked_by": m["marked_by"]}

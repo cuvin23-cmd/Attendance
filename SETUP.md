@@ -8,10 +8,15 @@ phone, adds it to the home screen, and logs in.
 1. Go to **supabase.com** → sign up / sign in (Google login is fine).
 2. **New project** → name `attendance-app` → set a database password (save it
    somewhere safe) → region **Mumbai (ap-south-1)** → Create. Wait ~2 min.
-3. Left menu → **Project Settings** (gear) → **Database** → scroll to
-   **Connection string** → choose **URI** → copy it. It looks like:
-   `postgresql://postgres:[YOUR-PASSWORD]@db.xxxxx.supabase.co:6543/postgres`
-   (Port **6543** = the pooler — best for this app.)
+3. Top bar → **Connect** → **Transaction pooler** tab → copy the URI. It
+   looks like:
+   `postgresql://postgres.xxxxx:[YOUR-PASSWORD]@aws-1-ap-south-1.pooler.supabase.com:6543/postgres`
+   (Port **6543** = the transaction pooler — best for this app.)
+   **Important:** on the pooler host the username must be
+   `postgres.` + your project ref (the `xxxxx` above) — plain `postgres`
+   does NOT work there and fails with "password authentication failed".
+   Copy the string exactly as Supabase shows it; only replace
+   `[YOUR-PASSWORD]`.
    **This string is a password. Never paste it in chat.**
    - Replace `[YOUR-PASSWORD]` with the database password from step 2.
    - If your password has special characters, URL-encode them:

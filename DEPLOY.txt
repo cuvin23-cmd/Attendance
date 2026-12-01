@@ -24,6 +24,21 @@ STEPS (for updates after the first setup in SETUP.md)
 
 FIRST-TIME SETUP: follow SETUP.md instead (Supabase + Render + first login).
 
+V1.1 — ENTRY/EXIT, LEAVE REASON, REPORT, MORE ADMINS
+  - Staff now mark an EXIT time as well ("Mark my exit time" button after
+    marking in office; can be tapped again to update it).
+  - Leave now asks for a reason (typed by staff; admin marking leave for
+    someone is asked too). The reason is saved and shown in the report.
+  - New REPORT tab (admin): pick a month and a person (or All staff) to see
+    date, status, entry time, exit time and leave reason for every day,
+    with absent days on working days. "Download report (CSV / Excel)"
+    button saves the same report as a file.
+  - Up to 4 ADMIN accounts (add them in the Staff tab, Account type:
+    Admin). Staff accounts scale to 200; the Staff tab has a search box.
+  - Database adds exit_at + leave_reason columns automatically on first
+    start after the update — no manual database step.
+  - Deploy is the same as always: upload ALL files in ONE commit.
+
 V1.0 — FIRST RELEASE
   - Admin + staff logins (username + PIN).
   - "In office today" with GPS check against the office location (500 m,
