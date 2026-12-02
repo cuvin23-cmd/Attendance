@@ -177,6 +177,7 @@ def init_db():
         "radius_m": "500",
         "workdays": "0,1,2,3,4,5",  # Mon-Sat
         "remind_secret": _secrets.token_urlsafe(18),
+        "qr_secret": _secrets.token_urlsafe(24),
     }
     for k, v in defaults.items():
         if get_setting(k) is None:

@@ -44,11 +44,17 @@ phone, adds it to the home screen, and logs in.
 1. Open your app link, e.g. `https://attendance-app.onrender.com`.
 2. The first screen asks you to **create the admin account** — your name,
    username `admin`, and a PIN you choose. Remember the PIN.
-3. Log in → **Settings** tab → go to the office with your phone and tap
-   **“Set office to where I am now”**. The allowed distance is already
-   500 m. Working days are Mon–Sat (change if needed).
+3. Log in → **Today** tab → the top card shows **today's office QR code**
+   and a 6-digit code. Show it on the office screen, or print the page and
+   keep it at the entrance. A new code is generated every day. Working
+   days are Mon–Sat (Settings tab, change if needed).
 4. **Staff** tab → add each staff member with a name, a username and a PIN.
    Tell each person their username + PIN.
+   Also add one account with Account type **“QR display screen”** (any
+   name/username/PIN, e.g. name “Office Screen”). Log in with it on the
+   office phone/TV/computer — it shows only the daily QR code,
+   full-screen, and refreshes itself. Use that for showing the QR, not
+   your admin login.
 5. Each staff member opens the link on their phone, uses the browser menu →
    **Add to Home screen**, logs in, and taps **“Turn on the reminder”** once
    (allows notifications). On iPhone they must open the app from the home
@@ -59,9 +65,10 @@ phone, adds it to the home screen, and logs in.
 
 ## Daily use
 
-- Staff open the app each morning and tap **“I am in office today”**
-  (the phone's GPS is checked — it only works within 500 m of the office)
-  or **“I am on leave today”** (no location needed).
+- Staff open the app each morning and tap **“I am in office today”**,
+  then scan the office QR code with the phone camera (or type the day's
+  6-digit code if the camera does not work). The same scan marks their
+  exit in the evening. **“I am on leave today”** needs no code.
 - You open the **Today** tab to see everyone at a glance, and the
   **Month** tab for present / leave / absent totals.
 - If someone's phone is dead, you can mark their leave yourself from the

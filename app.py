@@ -1,13 +1,17 @@
 """Staff Attendance - server (Flask + Postgres on Supabase, free).
 
-Staff mark "In office today" (phone GPS checked against the office
-location + radius) or "On leave today" from a phone web app that installs
-to the home screen on Android and iPhone. The admin (owner) sees everyone
-on one dashboard. A 9:30 AM reminder push is sent to staff who have not
-marked yet, triggered by POST /api/remind with the remind secret.
+Staff mark "In office today" by scanning the office QR code (a fresh
+code every day, shown on the admin's screen; a 6-digit code can be typed
+instead if the camera fails) or "On leave today", from a phone web app
+that installs to the home screen on Android and iPhone. The admin
+(owner) sees everyone on one dashboard. A 9:30 AM reminder push is sent
+to staff who have not marked yet, triggered by POST /api/remind with
+the remind secret.
 """
 import calendar
 import csv
+import hashlib
+import hmac
 import io
 import json
 import math
@@ -186,10 +190,50 @@ def api_me():
 
 
 # ------------------------------------------------------------------ marking
+def _daily_qr(day):
+    """Today's office QR payload + 6-digit fallback code, derived from a
+    server-only secret and the date — changes every day, cannot be
+    guessed or reused tomorrow."""
+    secret = db.get_setting("qr_secret") or ""
+    digest = hmac.new(secret.encode(), ("qr:" + day).encode(),
+                      hashlib.sha256).hexdigest()
+    token = digest[:20]
+    code = "%06d" % (int(digest[20:32], 16) % 1000000)
+    return "ATTQR:" + token, code
+
+
+def _qr_ok(b):
+    payload, code = _daily_qr(db.today_str())
+    given_qr = (b.get("qr") or "").strip()
+    given_code = (b.get("code") or "").strip()
+    if given_qr:
+        return secrets.compare_digest(given_qr, payload)
+    if given_code:
+        return secrets.compare_digest(given_code, code)
+    return False
+
+
+@app.route("/api/admin/qr")
+def admin_qr():
+    """Today's QR for the admin's Today tab and for 'display' accounts
+    (a phone/TV at the office that only shows the QR, nothing else)."""
+    u = me()
+    if not u:
+        return jsonify({"error": "login"}), 401
+    if u["role"] not in ("admin", "display"):
+        return jsonify({"error": "admin or display only"}), 403
+    today = db.today_str()
+    payload, code = _daily_qr(today)
+    return jsonify({"date": today, "payload": payload, "code": code})
+
+
 @app.route("/api/mark", methods=["POST"])
 @login_required
 def api_mark():
     u = me()
+    if u["role"] == "display":
+        return jsonify({"error": "This is a QR display account — it "
+                                 "cannot mark attendance."}), 403
     b = body()
     status = b.get("status")
     today = db.today_str()
@@ -204,26 +248,18 @@ def api_mark():
         if not cur or cur["status"] != "present":
             return jsonify({"error": "You can mark exit only after marking "
                                      "in office for today."}), 400
+        if not _qr_ok(b):
+            return jsonify({"error": "That is not today's office QR code. "
+                                     "Scan the code shown at the office "
+                                     "today, or type today's 6-digit code."}), 400
         m = db.set_exit(u["id"], today)
         return jsonify({"ok": True, "mark": db.public_mark(m)})
     if status == "present":
-        off = db.office()
-        if not off:
-            return jsonify({"error": "Office location is not set yet. "
-                                     "Ask the admin to set it."}), 400
-        try:
-            lat, lng = float(b.get("lat")), float(b.get("lng"))
-        except (TypeError, ValueError):
-            return jsonify({"error": "Could not read your phone's location."}), 400
-        dist = haversine_m(off["lat"], off["lng"], lat, lng)
-        if dist > off["radius_m"]:
-            return jsonify({
-                "error": "You are %s from the office. Attendance can be "
-                         "marked only within %s of the office." % (
-                             _fmt_dist(dist), _fmt_dist(off["radius_m"])),
-                "distance_m": round(dist)}), 400
-        m = db.mark(u["id"], today, "present", distance_m=round(dist),
-                    lat=lat, lng=lng)
+        if not _qr_ok(b):
+            return jsonify({"error": "That is not today's office QR code. "
+                                     "Scan the code shown at the office "
+                                     "today, or type today's 6-digit code."}), 400
+        m = db.mark(u["id"], today, "present")
         return jsonify({"ok": True, "mark": db.public_mark(m)})
     return jsonify({"error": "status must be 'present', 'leave' or 'exit'"}), 400
 
@@ -469,7 +505,8 @@ def admin_add_user():
     username = (b.get("username") or "").strip()
     name = (b.get("name") or "").strip()
     pin = str(b.get("pin") or "")
-    role = b.get("role") if b.get("role") in ("admin", "staff") else "staff"
+    role = b.get("role") if b.get("role") in ("admin", "staff", "display") \
+        else "staff"
     if not username or not name or len(pin) < 4:
         return jsonify({"error": "Name, username and a 4+ digit PIN are "
                                  "required"}), 400

@@ -24,6 +24,62 @@ STEPS (for updates after the first setup in SETUP.md)
 
 FIRST-TIME SETUP: follow SETUP.md instead (Supabase + Render + first login).
 
+V1.5 — SEPARATE QR DISPLAY ACCOUNT (deploy this, not v1.4)
+  - New account type: "QR display screen" (Staff tab → Add a person →
+    Account type). Log in with it on the office phone/TV/computer and it
+    shows ONLY today's QR code and 6-digit code, full-screen — no admin
+    screens, no staff data. It cannot mark attendance and cannot open
+    any admin page.
+  - The display refreshes itself every minute and picks up the new
+    day's code automatically at midnight; it also tries to keep the
+    screen awake. The login stays signed in for 30 days.
+  - You no longer need your admin login on the office screen. The admin
+    Today tab still shows the QR card too, as before.
+  - Nothing else changed from v1.4. Deploy the same way: upload ALL
+    files in ONE commit. The DATABASE_URL fix still applies.
+
+V1.4 — QR CODE MARKING REPLACES GPS LOCATION (deploy this, not v1.3)
+  - Marking in and out is now verified by the OFFICE QR CODE instead of
+    phone GPS. No location permission is needed by anyone anymore.
+  - The admin's Today tab shows today's QR code (top card) plus a
+    6-digit code. Show the QR on the office screen, or print the page
+    and keep it at the entrance. A NEW code is generated every day —
+    yesterday's code or a photo of it is rejected by the server.
+  - Staff tap "I am in office today" (or "Mark my exit time") and the
+    camera opens to scan the QR. If the camera does not work (e.g. the
+    app was opened inside WhatsApp), the same screen lets them TYPE the
+    6-digit code — it works exactly the same.
+  - Leave marking is unchanged (reason typed, no code needed). Entry/
+    exit times, the Report tab + CSV, 4 admins / 200 staff all unchanged.
+  - The office-location setting is no longer used; nothing to set up.
+  - Deploy the same way: upload ALL files in ONE commit. The DATABASE_URL
+    fix still applies for the first Live deploy.
+
+V1.3 — FIXES THE v1.2 PERMISSION LINE ON iPHONE (deploy this, not v1.2)
+  - v1.2's line could mislead on iPhone: iOS Safari reports "prompt" on a
+    fresh page load even when the site is set to Allow (WebKit bugs 333241
+    / 258726), if Safari's default for Other Websites is Ask. v1.3 no
+    longer calls that "Ask every time" as a fact — it says "not confirmed
+    yet" and tells you the real test is tapping the mark button. After a
+    successful mark it re-checks, so the line then shows the true state.
+  - If the browser can't report the state at all, the line now says so
+    instead of staying blank.
+  - iPhone-only extra fix if it still asks: Settings → Safari → Location
+    → "Other Websites" → Allow (the per-site Allow alone is not enough
+    while that default is Ask).
+  - Nothing else changed from v1.2/v1.1. Deploy the same way: upload ALL
+    files in ONE commit. The DATABASE_URL fix still applies.
+  - Under the "I am in office today" button the app now shows what
+    location permission this site actually has: Allowed, Ask every time,
+    or Blocked — with the fix for that state. This answers "I gave the
+    permission but it still asks": phone-level Location being on is not
+    the same as this site being on Allow, and now the app says which one
+    it is instead of making you guess. The line refreshes after every
+    mark attempt, and if you change the setting and come back it updates.
+  - Nothing else changed from v1.1 (entry/exit, leave reason, report,
+    4 admins / 200 staff all still in). Deploy the same way: upload ALL
+    files in ONE commit. The DATABASE_URL fix from v1.1 still applies.
+
 V1.1 — ENTRY/EXIT, LEAVE REASON, REPORT, MORE ADMINS
   - Staff now mark an EXIT time as well ("Mark my exit time" button after
     marking in office; can be tapped again to update it).
